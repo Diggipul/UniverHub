@@ -1,0 +1,84 @@
+<div id="authScreen" class="auth-box hidden">
+  <h2 style="text-align:center">LocalHub</h2>
+  <input id="au" placeholder="Логин"><input id="ap" type="password" placeholder="Пароль">
+  <input id="ad" placeholder="Имя" class="hidden"><div id="aerr" style="color:#f87171;font-size:13px"></div>
+  <button id="aBtn" onclick="doAuth()">Войти</button><button class="sec" onclick="toggleReg()" id="tBtn">Создать аккаунт</button>
+</div>
+<div id="app" class="hidden" style="display:flex;flex-direction:column;height:100vh">
+  <div class="topbar"><div class="nav">
+    <button id="tab-yt" class="active" onclick="showTab('yt')">▶ YouTube</button>
+    <button id="tab-tg" onclick="showTab('tg')">✈ Telegram</button>
+    <button id="tab-prof" onclick="showTab('prof')">👤 Профиль</button>
+    <button id="tab-adm" class="hidden" onclick="showTab('adm')">🛡 Админ</button>
+  </div><button class="sec" onclick="logout()">Выйти</button></div>
+  <div id="view-yt" class="main">
+    <button onclick="document.getElementById('upModal').classList.toggle('hidden')" style="background:var(--yt);margin-bottom:12px">+ Загрузить видео</button>
+    <div id="upModal" class="card hidden" style="margin-bottom:12px;max-width:460px;display:flex;flex-direction:column;gap:8px">
+      <input id="vt" placeholder="Название"><textarea id="vd" placeholder="Описание"></textarea><input id="vf" type="file" accept="video/*">
+      <button onclick="uploadVideo()">Опубликовать</button>
+    </div>
+    <div id="playerBox" class="card hidden" style="margin-bottom:14px">
+      <video id="vp" controls style="width:100%;max-height:55vh;background:#000;border-radius:10px"></video>
+      <div class="row" style="justify-content:space-between;margin-top:8px"><h3 id="vTitle"></h3><button id="vDel" class="danger hidden" onclick="delCurrentVideo()">Удалить</button></div>
+      <p id="vDesc" style="color:var(--mut);margin:6px 0"></p>
+      <div id="vComments" style="margin:8px 0;display:flex;flex-direction:column;gap:4px"></div>
+      <div class="row"><input id="vcText" placeholder="Комментарий..."><button onclick="sendComment()">Отправить</button></div>
+    </div>
+    <div id="vidGrid" class="grid"></div>
+  </div>
+  <div id="view-tg" class="main hidden"><div class="tg-wrap">
+    <div class="tg-list"><div style="padding:8px;border-bottom:1px solid var(--brd)">
+      <button style="background:var(--tg);width:100%" onclick="document.getElementById('newChatBox').classList.toggle('hidden')">+ Новый чат</button>
+      <div id="newChatBox" class="hidden" style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+        <select id="ncType" onchange="document.getElementById('ncUser').classList.toggle('hidden',this.value!=='dm');document.getElementById('ncTitle').classList.toggle('hidden',this.value==='dm')">
+          <option value="dm">Личный (по логину)</option><option value="group">Группа</option><option value="channel">Канал</option>
+        </select>
+        <input id="ncUser" placeholder="Логин"><input id="ncTitle" placeholder="Название" class="hidden">
+        <button onclick="createChat()">Создать</button>
+      </div>
+    </div><div id="chatItems" style="flex:1;overflow-y:auto"></div></div>
+    <div class="tg-chat">
+      <div id="chatHead" style="padding:10px;border-bottom:1px solid var(--brd);display:flex;justify-content:space-between"><b>Выберите чат</b><button id="delChatBtn" class="danger hidden" onclick="deleteChat()">Удалить</button></div>
+      <div id="msgs" class="msgs"></div>
+      <div class="msg-form"><input type="file" id="mf" style="width:120px"><input id="mt" placeholder="Сообщение..."><button style="background:var(--tg)" onclick="sendMsg()">Отпр.</button></div>
+    </div>
+  </div></div>
+  <div id="view-prof" class="main hidden"><div class="card" style="max-width:420px;display:flex;flex-direction:column;gap:10px">
+    <h3>Мой профиль</h3><input id="pd" placeholder="Имя"><textarea id="pb" placeholder="О себе"></textarea>
+    <input id="pa" type="file" accept="image/*"><input id="pp" type="password" placeholder="Новый пароль">
+    <button onclick="saveProfile()">Сохранить</button><div id="pMsg" style="color:#4ade80;font-size:13px"></div>
+  </div></div>
+  <div id="view-adm" class="main hidden">
+    <div class="card" style="margin-bottom:12px;max-width:460px"><div class="row">
+      <input id="admU" placeholder="Логин"><input id="admP" placeholder="Пароль"><button onclick="admCreateUser()">Создать</button>
+    </div></div>
+    <div class="card" id="admUsers" style="display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+</div>
+<script>
+let token=localStorage.getItem('hub_token')||'',me=null,isReg=false,curVid=null,curChat=null,ws=null;
+async function api(u,o={}){o.headers=Object.assign(o.headers||{},token?{'Authorization':'Bearer '+token}:{});return(await fetch(u,o)).json();}
+function toggleReg(){isReg=!isReg;ad.classList.toggle('hidden',!isReg);aBtn.textContent=isReg?'Регистрация':'Войти';tBtn.textContent=isReg?'Есть аккаунт':'Создать аккаунт';}
+async function doAuth(){const r=await api(isReg?'/api/register':'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:au.value,password:ap.value,display_name:ad.value})});if(r.error){aerr.textContent=r.error;return;}token=r.token;localStorage.setItem('hub_token',token);boot();}
+function logout(){localStorage.removeItem('hub_token');location.reload();}
+async function boot(){if(!token){authScreen.classList.remove('hidden');return;}const r=await api('/api/me');if(!r.user){logout();return;}me=r.user;authScreen.classList.add('hidden');app.classList.remove('hidden');if(me.is_admin)document.getElementById('tab-adm').classList.remove('hidden');pd.value=me.display_name;pb.value=me.bio||'';loadVideos();}
+function showTab(t){['yt','tg','prof','adm'].forEach(x=>{document.getElementById('view-'+x).classList.toggle('hidden',x!==t);document.getElementById('tab-'+x).classList.toggle('active',x===t);});if(t==='yt')loadVideos();if(t==='tg')loadChats();if(t==='adm')loadAdmin();}
+async function loadVideos(){const r=await api('/api/videos');vidGrid.innerHTML='';(r.videos||[]).forEach(v=>{const d=document.createElement('div');d.className='card';d.style.cursor='pointer';d.onclick=()=>openVideo(v);d.innerHTML=`<b>${v.title}</b><div style="font-size:12px;color:var(--mut);margin-top:4px">${v.display_name}</div>`;vidGrid.appendChild(d);});}
+async function openVideo(v){curVid=v;playerBox.classList.remove('hidden');vp.src='/uploads/'+v.filename;vTitle.textContent=v.title;vDesc.textContent=v.description;vDel.classList.toggle('hidden',!(me.is_admin||v.user_id===me.id));loadComments();}
+async function loadComments(){const r=await api(`/api/videos/${curVid.id}/comments`);vComments.innerHTML=(r.comments||[]).map(c=>`<div><b>${c.display_name}:</b> ${c.text}</div>`).join('');}
+async function sendComment(){if(!vcText.value.trim()||!curVid)return;await api(`/api/videos/${curVid.id}/comments`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:vcText.value})});vcText.value='';loadComments();}
+async function uploadVideo(){const fd=new FormData();fd.append('title',vt.value);fd.append('description',vd.value);fd.append('video',vf.files[0]);await api('/api/videos',{method:'POST',body:fd});upModal.classList.add('hidden');loadVideos();}
+async function delCurrentVideo(){await api('/api/videos/'+curVid.id,{method:'DELETE'});playerBox.classList.add('hidden');loadVideos();}
+async function loadChats(){const r=await api('/api/chats'+(me.is_admin?'?all=1':''));chatItems.innerHTML='';(r.chats||[]).forEach(c=>{const el=document.createElement('div');el.className='chat-item'+(curChat&&curChat.id===c.id?' active':'');el.textContent=(c.type==='channel'?'📢 ':c.type==='group'?'👥 ':'👤 ')+c.title;el.onclick=()=>openChat(c);chatItems.appendChild(el);});}
+async function createChat(){const r=await api('/api/chats',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:ncType.value,username:ncUser.value,title:ncTitle.value})});if(r.error){alert(r.error);return;}newChatBox.classList.add('hidden');loadChats();}
+async function openChat(c){curChat=c;chatHead.querySelector('b').textContent=c.title;delChatBtn.classList.toggle('hidden',!(me.is_admin||c.owner_id===me.id));const r=await api(`/api/chats/${c.id}/messages`);msgs.innerHTML='';(r.messages||[]).forEach(appendMsg);if(ws)ws.close();ws=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}/ws/chat?token=${token}&chat_id=${c.id}`);ws.onmessage=e=>appendMsg(JSON.parse(e.data));}
+function appendMsg(m){const d=document.createElement('div');d.className='msg'+(m.user_id===me.id?' me':'');let media='';if(m.file_name){if((m.file_type||'').startsWith('image/'))media=`<img src="/uploads/${m.file_name}" style="max-width:100%;border-radius:8px;margin-top:4px">`;else if((m.file_type||'').startsWith('video/'))media=`<video src="/uploads/${m.file_name}" controls style="max-width:100%;border-radius:8px;margin-top:4px"></video>`;else media=`<div><a href="/uploads/${m.file_name}" download="${m.orig_name}" style="color:#93c5fd">📎 ${m.orig_name}</a></div>`;}d.innerHTML=`<small>${m.display_name}</small>${m.text||''}${media}`;msgs.appendChild(d);msgs.scrollTop=msgs.scrollHeight;}
+async function sendMsg(){if(!curChat)return;const fd=new FormData();fd.append('text',mt.value);if(mf.files[0])fd.append('file',mf.files[0]);await api(`/api/chats/${curChat.id}/messages`,{method:'POST',body:fd});mt.value='';mf.value='';}
+async function deleteChat(){if(!curChat)return;await api('/api/chats/'+curChat.id,{method:'DELETE'});curChat=null;msgs.innerHTML='';loadChats();}
+async function saveProfile(){const fd=new FormData();fd.append('display_name',pd.value);fd.append('bio',pb.value);fd.append('new_password',pp.value);if(pa.files[0])fd.append('avatar',pa.files[0]);const r=await api('/api/profile',{method:'POST',body:fd});if(r.user){me=r.user;pMsg.textContent='Сохранено!';pp.value='';}}
+async function loadAdmin(){const r=await api('/api/admin/users');admUsers.innerHTML='';(r.users||[]).forEach(u=>{const d=document.createElement('div');d.className='row';d.style.justifyContent='space-between';d.innerHTML=`<span><b>${u.username}</b> ${u.is_banned?'[БАН]':''}</span><div class="row"><button class="sec" onclick="admPw(${u.id})">Пароль</button><button class="sec" onclick="admAct(${u.id},'${u.is_banned?'unban':'ban'}')">${u.is_banned?'Разбан':'Бан'}</button>${u.id!==me.id?`<button class="danger" onclick="admAct(${u.id},'delete')">Удалить</button>`:''}</div>`;admUsers.appendChild(d);});}
+async function admCreateUser(){await api('/api/admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:admU.value,password:admP.value})});admU.value='';admP.value='';loadAdmin();}
+async function admPw(id){const pw=prompt('Новый пароль:');if(!pw)return;await api('/api/admin/users/'+id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'password',password:pw})});}
+async function admAct(id,a){await api('/api/admin/users/'+id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:a})});loadAdmin();}
+boot();
+</script></body></html>
