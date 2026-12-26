@@ -1,0 +1,20 @@
+name: Build Windows EXE
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: |
+          pip install starlette uvicorn python-multipart aiofiles websockets pyinstaller
+      - name: Build EXE
+        run: |
+          pyinstaller --onefile --name LocalHub --add-data "app/src/main/python/ui.html;app/src/main/python" --add-data "app/src/main/python/server.py;app/src/main/python" run_win.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LocalHub_Windows
+          path: dist/LocalHub.exe
