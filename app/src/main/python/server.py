@@ -249,7 +249,7 @@ async def api_message_send(request):
     fname, orig_name, ftype = "", "", ""
     if file and hasattr(file, "read") and file.filename:
         orig_name = file.filename
-        fname = f"msg_{secrets.token_hex(6)}{Path(orig_name).suffix or ""}"
+        fname = f"msg_{secrets.token_hex(6)}{Path(orig_name).suffix}"
         ftype = mimetypes.guess_type(orig_name)[0] or "application/octet-stream"
         with open(UPLOAD_DIR / fname, "wb") as f:
             while chunk := await file.read(1024 * 1024): f.write(chunk)
