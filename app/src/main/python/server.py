@@ -90,6 +90,9 @@ async def api_login(request):
     return JSONResponse({"token": token, "user": safe_user(dict(u))})
 
 async def api_register(request):
+    return JSONResponse({"error": "Регистрация отключена. Аккаунты создаёт только администратор."}, status_code=403)
+
+async def _api_register_disabled(request):
     b = await request.json()
     u_name, pw = b.get("username", "").strip().lower(), b.get("password", "")
     d_name = b.get("display_name", "").strip() or u_name
@@ -174,7 +177,7 @@ async def api_video_comments(request):
         if t:
             conn.execute("INSERT INTO video_comments (video_id, user_id, text, created_at) VALUES (?,?,?,?)", (vid, u["id"], t, datetime.now().isoformat()))
             conn.commit()
-    rows = conn.execute("SELECT c.*, u.display_name FROM video_comments c JOIN users u ON c.user_id=u.id WHERE c.video_id=? ORDER BY c.id ASC", (vid,)).fetchall()
+    rows = conn.execute("SELECT c.*, u.display_name, u.avatar FROM video_comments c JOIN users u ON c.user_id=u.id WHERE c.video_id=? ORDER BY c.id ASC", (vid,)).fetchall()
     conn.close()
     return JSONResponse({"comments": [dict(r) for r in rows]})
 
@@ -246,7 +249,7 @@ async def api_message_send(request):
     fname, orig_name, ftype = "", "", ""
     if file and hasattr(file, "read") and file.filename:
         orig_name = file.filename
-        fname = f"msg_{secrets.token_hex(6)}{Path(orig_name).suffix}"
+        fname = f"msg_{secrets.token_hex(6)}{Path(orig_name).suffix or ""}"
         ftype = mimetypes.guess_type(orig_name)[0] or "application/octet-stream"
         with open(UPLOAD_DIR / fname, "wb") as f:
             while chunk := await file.read(1024 * 1024): f.write(chunk)
@@ -282,7 +285,7 @@ async def api_admin_user_action(request):
     b = await request.json()
     act = b.get("action")
     conn = get_db()
-    if act == "ban":
+    if act == "ban" and uid != u["id"]:
         conn.execute("UPDATE users SET is_banned=1 WHERE id=?", (uid,))
         conn.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
     elif act == "unban": conn.execute("UPDATE users SET is_banned=0 WHERE id=?", (uid,))
