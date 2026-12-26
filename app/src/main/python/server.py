@@ -1,4 +1,4 @@
-import os, sqlite3, hashlib, secrets, mimetypes, json
+import sqlite3, hashlib, secrets, mimetypes, json
 from datetime import datetime
 from pathlib import Path
 from starlette.applications import Starlette
@@ -25,54 +25,15 @@ def init_db():
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     conn = get_db()
     c = conn.cursor()
-    c.execute("""CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        username TEXT UNIQUE NOT NULL,
-        password TEXT NOT NULL,
-        display_name TEXT DEFAULT '',
-        bio TEXT DEFAULT '',
-        avatar TEXT DEFAULT '',
-        is_admin INTEGER DEFAULT 0,
-        is_banned INTEGER DEFAULT 0,
-        created_at TEXT
-    )""")
+    c.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, display_name TEXT DEFAULT '', bio TEXT DEFAULT '', avatar TEXT DEFAULT '', is_admin INTEGER DEFAULT 0, is_banned INTEGER DEFAULT 0, created_at TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL)")
-    c.execute("""CREATE TABLE IF NOT EXISTS videos (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER NOT NULL,
-        title TEXT NOT NULL,
-        description TEXT DEFAULT '',
-        filename TEXT NOT NULL,
-        created_at TEXT
-    )""")
-    c.execute("""CREATE TABLE IF NOT EXISTS video_comments (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        video_id INTEGER NOT NULL,
-        user_id INTEGER NOT NULL,
-        text TEXT NOT NULL,
-        created_at TEXT
-    )""")
-    c.execute("""CREATE TABLE IF NOT EXISTS chats (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        type TEXT NOT NULL,
-        title TEXT DEFAULT '',
-        owner_id INTEGER NOT NULL,
-        created_at TEXT
-    )""")
+    c.execute("CREATE TABLE IF NOT EXISTS videos (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL, description TEXT DEFAULT '', filename TEXT NOT NULL, created_at TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS video_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, video_id INTEGER NOT NULL, user_id INTEGER NOT NULL, text TEXT NOT NULL, created_at TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS chats (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, title TEXT DEFAULT '', owner_id INTEGER NOT NULL, created_at TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS chat_members (chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, role TEXT DEFAULT 'member', PRIMARY KEY (chat_id, user_id))")
-    c.execute("""CREATE TABLE IF NOT EXISTS messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        chat_id INTEGER NOT NULL,
-        user_id INTEGER NOT NULL,
-        text TEXT DEFAULT '',
-        file_name TEXT DEFAULT '',
-        orig_name TEXT DEFAULT '',
-        file_type TEXT DEFAULT '',
-        created_at TEXT
-    )""")
+    c.execute("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, text TEXT DEFAULT '', file_name TEXT DEFAULT '', orig_name TEXT DEFAULT '', file_type TEXT DEFAULT '', created_at TEXT)")
     if not c.execute("SELECT id FROM users WHERE username='admin'").fetchone():
-        c.execute("INSERT INTO users (username, password, display_name, is_admin, created_at) VALUES (?,?,?,?,?)",
-                  ("admin", hash_pw("admin123"), "Admin", 1, datetime.now().isoformat()))
+        c.execute("INSERT INTO users (username, password, display_name, is_admin, created_at) VALUES (?,?,?,?,?)", ("admin", hash_pw("admin123"), "Admin", 1, datetime.now().isoformat()))
     conn.commit()
     conn.close()
 
@@ -82,13 +43,11 @@ def get_user(request):
     conn = get_db()
     row = conn.execute("SELECT u.* FROM sessions s JOIN users u ON s.user_id=u.id WHERE s.token=?", (token,)).fetchone()
     conn.close()
-    if not row or row["is_banned"]: return None
-    return dict(row)
+    return dict(row) if row and not row["is_banned"] else None
 
 def safe_user(u):
     if not u: return None
-    return {"id": u["id"], "username": u["username"], "display_name": u["display_name"] or u["username"],
-            "bio": u["bio"], "avatar": u["avatar"], "is_admin": bool(u["is_admin"]), "is_banned": bool(u["is_banned"])}
+    return {"id": u["id"], "username": u["username"], "display_name": u["display_name"] or u["username"], "bio": u["bio"], "avatar": u["avatar"], "is_admin": bool(u["is_admin"]), "is_banned": bool(u["is_banned"])}
 
 ws_clients = {}
 
@@ -125,36 +84,218 @@ async def api_login(request):
         conn.close(); return JSONResponse({"error": "Неверный логин или пароль"}, status_code=400)
     if u["is_banned"]:
         conn.close(); return JSONResponse({"error": "Аккаунт заблокирован"}, status_code=403)
-    token =
+    token = secrets.token_hex(24)
+    conn.execute("INSERT INTO sessions (token, user_id) VALUES (?,?)", (token, u["id"]))
+    conn.commit(); conn.close()
+    return JSONResponse({"token": token, "user": safe_user(dict(u))})
 
-cat << 'EOF' > ~/hub_apk/app/src/main/python/ui.html
-<!DOCTYPE html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LocalHub</title><style>
-:root{--bg:#0f0f12;--card:#1a1a22;--accent:#3b82f6;--tg:#2aabee;--yt:#ff0033;--txt:#f4f4f5;--mut:#a1a1aa;--brd:#272733}
-*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,sans-serif}
-body{background:var(--bg);color:var(--txt);height:100vh;display:flex;flex-direction:column;overflow:hidden}
-button,input,textarea,select{font:inherit;color:inherit}
-button{cursor:pointer;border:none;border-radius:10px;padding:8px 14px;background:var(--accent);color:#fff}
-button.sec{background:var(--brd)} button.danger{background:#ef4444}
-input,textarea,select{background:#121218;border:1px solid var(--brd);border-radius:10px;padding:9px 12px;width:100%;outline:none}
-.topbar{height:56px;background:var(--card);border-bottom:1px solid var(--brd);display:flex;align-items:center;justify-content:space-between;padding:0 12px;flex-shrink:0}
-.nav{display:flex;gap:6px} .nav button{background:transparent;color:var(--mut);font-weight:600} .nav button.active{background:var(--brd);color:#fff}
-.main{flex:1;overflow-y:auto;padding:14px} .hidden{display:none!important}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
-.card{background:var(--card);border:1px solid var(--brd);border-radius:14px;overflow:hidden;padding:12px}
-.tg-wrap{display:flex;height:calc(100vh - 88px);gap:10px}
-.tg-list{width:260px;background:var(--card);border:1px solid var(--brd);border-radius:14px;display:flex;flex-direction:column;overflow:hidden;flex-shrink:0}
-.tg-chat{flex:1;background:var(--card);border:1px solid var(--brd);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
-.chat-item{padding:12px;border-bottom:1px solid var(--brd);cursor:pointer} .chat-item.active{background:#232330}
-.msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
-.msg{max-width:75%;padding:9px 12px;border-radius:14px;background:#232330;align-self:flex-start;word-break:break-word}
-.msg.me{background:#1d4ed8;align-self:flex-end} .msg small{display:block;color:rgba(255,255,255,.65);font-size:11px}
-.msg-form{display:flex;gap:6px;padding:8px;border-top:1px solid var(--brd);background:#15151d}
-.auth-box{max-width:340px;margin:60px auto;background:var(--card);border:1px solid var(--brd);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:10px}
-.row{display:flex;gap:8px;align-items:center}
-@media(max-width:700px){.tg-list{width:120px}}
-</style></head><body>
+async def api_register(request):
+    b = await request.json()
+    u_name, pw = b.get("username", "").strip().lower(), b.get("password", "")
+    d_name = b.get("display_name", "").strip() or u_name
+    if len(u_name) < 2 or len(pw) < 3:
+        return JSONResponse({"error": "Логин от 2 символов, пароль от 3"}, status_code=400)
+    conn = get_db()
+    try:
+        conn.execute("INSERT INTO users (username, password, display_name, created_at) VALUES (?,?,?,?)", (u_name, hash_pw(pw), d_name, datetime.now().isoformat()))
+        conn.commit()
+        u = conn.execute("SELECT * FROM users WHERE username=?", (u_name,)).fetchone()
+        token = secrets.token_hex(24)
+        conn.execute("INSERT INTO sessions (token, user_id) VALUES (?,?)", (token, u["id"]))
+        conn.commit(); conn.close()
+        return JSONResponse({"token": token, "user": safe_user(dict(u))})
+    except sqlite3.IntegrityError:
+        conn.close(); return JSONResponse({"error": "Логин уже занят"}, status_code=400)
+
+async def api_me(request):
+    u = get_user(request)
+    return JSONResponse({"user": safe_user(u)}) if u else JSONResponse({"error": "Unauthorized"}, status_code=401)
+
+async def api_profile_update(request):
+    u = get_user(request)
+    if not u: return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    form = await request.form()
+    d_name, bio, new_pw = form.get("display_name", u["display_name"]).strip(), form.get("bio", u["bio"]).strip(), form.get("new_password", "").strip()
+    av, af = u["avatar"], form.get("avatar")
+    if af and hasattr(af, "read") and af.filename:
+        av = f"av_{u['id']}_{secrets.token_hex(4)}{Path(af.filename).suffix or '.jpg'}"
+        with open(UPLOAD_DIR / av, "wb") as f: f.write(await af.read())
+    conn = get_db()
+    if new_pw: conn.execute("UPDATE users SET display_name=?, bio=?, avatar=?, password=? WHERE id=?", (d_name, bio, av, hash_pw(new_pw), u["id"]))
+    else: conn.execute("UPDATE users SET display_name=?, bio=?, avatar=? WHERE id=?", (d_name, bio, av, u["id"]))
+    conn.commit()
+    nu = conn.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
+    conn.close()
+    return JSONResponse({"user": safe_user(dict(nu))})
+
+async def api_videos(request):
+    conn = get_db()
+    rows = conn.execute("SELECT v.*, u.username, u.display_name FROM videos v JOIN users u ON v.user_id=u.id ORDER BY v.id DESC").fetchall()
+    conn.close()
+    return JSONResponse({"videos": [dict(r) for r in rows]})
+
+async def api_video_upload(request):
+    u = get_user(request)
+    if not u: return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    form = await request.form()
+    title, desc, file = form.get("title", "").strip(), form.get("description", "").strip(), form.get("video")
+    if not title or not file or not hasattr(file, "read"):
+        return JSONResponse({"error": "Нужно название и видео"}, status_code=400)
+    fname = f"vid_{secrets.token_hex(6)}{Path(file.filename).suffix or '.mp4'}"
+    with open(UPLOAD_DIR / fname, "wb") as f:
+        while chunk := await file.read(1024 * 1024): f.write(chunk)
+    conn = get_db()
+    conn.execute("INSERT INTO videos (user_id, title, description, filename, created_at) VALUES (?,?,?,?,?)", (u["id"], title, desc, fname, datetime.now().isoformat()))
+    conn.commit(); conn.close()
+    return JSONResponse({"ok": True})
+
+async def api_video_delete(request):
+    u = get_user(request)
+    if not u: return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    vid = int(request.path_params["id"])
+    conn = get_db()
+    v = conn.execute("SELECT * FROM videos WHERE id=?", (vid,)).fetchone()
+    if not v or (v["user_id"] != u["id"] and not u["is_admin"]):
+        conn.close(); return JSONResponse({"error": "Forbidden"}, status_code=403)
+    p = UPLOAD_DIR / v["filename"]
+    if p.exists(): p.unlink()
+    conn.execute("DELETE FROM videos WHERE id=?", (vid,))
+    conn.execute("DELETE FROM video_comments WHERE video_id=?", (vid,))
+    conn.commit(); conn.close()
+    return JSONResponse({"ok": True})
+
+async def api_video_comments(request):
+    vid = int(request.path_params["id"])
+    conn = get_db()
+    if request.method == "POST":
+        u = get_user(request)
+        if not u: conn.close(); return JSONResponse({"error": "Unauthorized"}, status_code=401)
+        t = (await request.json()).get("text", "").strip()
+        if t:
+            conn.execute("INSERT INTO video_comments (video_id, user_id, text, created_at) VALUES (?,?,?,?)", (vid, u["id"], t, datetime.now().isoformat()))
+            conn.commit()
+    rows = conn.execute("SELECT c.*, u.display_name FROM video_comments c JOIN users u ON c.user_id=u.id WHERE c.video_id=? ORDER BY c.id ASC", (vid,)).fetchall()
+    conn.close()
+    return JSONResponse({"comments": [dict(r) for r in rows]})
+
+async def api_chats(request):
+    u = get_user(request)
+    if not u: return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM chats ORDER BY id DESC").fetchall() if (u["is_admin"] and request.query_params.get("all") == "1") else conn.execute("SELECT c.* FROM chats c JOIN chat_members m ON c.id=m.chat_id WHERE m.user_id=? ORDER BY c.id DESC", (u["id"],)).fetchall()
+    chats = []
+    for r in rows:
+        d = dict(r)
+        if d["type"] == "dm":
+            other = conn.execute("SELECT u.display_name, u.username FROM chat_members m JOIN users u ON m.user_id=u.id WHERE m.chat_id=? AND u.id!=?", (d["id"], u["id"])).fetchone()
+            if other: d["title"] = other["display_name"] or other["username"]
+        chats.append(d)
+    conn.close()
+    return JSONResponse({"chats": chats})
+
+async def api_chat_create(request):
+    u = get_user(request)
+    if not u: return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    b = await request.json()
+    ctype, title, target_u = b.get("type", "dm"), b.get("title", "").strip(), b.get("username", "").strip().lower()
+    conn = get_db()
+    if ctype == "dm":
+        t = conn.execute("SELECT * FROM users WHERE username=?", (target_u,)).fetchone()
+        if not t: conn.close(); return JSONResponse({"error": "Пользователь не найден"}, status_code=404)
+        cid = conn.execute("INSERT INTO chats (type, title, owner_id, created_at) VALUES (?,?,?,?)", ("dm", t["username"], u["id"], datetime.now().isoformat())).lastrowid
+        conn.execute("INSERT OR IGNORE INTO chat_members VALUES (?,?,?)", (cid, u["id"], "owner"))
+        conn.execute("INSERT OR IGNORE INTO chat_members VALUES (?,?,?)", (cid, t["id"], "owner"))
+    else:
+        if not title: conn.close(); return JSONResponse({"error": "Укажите название"}, status_code=400)
+        cid = conn.execute("INSERT INTO chats (type, title, owner_id, created_at) VALUES (?,?,?,?)", (ctype, title, u["id"], datetime.now().isoformat())).lastrowid
+        conn.execute("INSERT OR IGNORE INTO chat_members VALUES (?,?,?)", (cid, u["id"], "owner"))
+    conn.commit(); conn.close()
+    return JSONResponse({"ok": True, "chat_id": cid})
+
+async def api_chat_delete(request):
+    u = get_user(request)
+    if not u: return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    cid = int(request.path_params["id"])
+    conn = get_db()
+    c = conn.execute("SELECT * FROM chats WHERE id=?", (cid,)).fetchone()
+    if not c or (c["owner_id"] != u["id"] and not u["is_admin"]):
+        conn.close(); return JSONResponse({"error": "Forbidden"}, status_code=403)
+    conn.execute("DELETE FROM messages WHERE chat_id=?", (cid,))
+    conn.execute("DELETE FROM chat_members WHERE chat_id=?", (cid,))
+    conn.execute("DELETE FROM chats WHERE id=?", (cid,))
+    conn.commit(); conn.close()
+    return JSONResponse({"ok": True})
+
+async def api_messages(request):
+    u = get_user(request)
+    if not u: return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    cid = int(request.path_params["id"])
+    conn = get_db()
+    if not u["is_admin"] and not conn.execute("SELECT 1 FROM chat_members WHERE chat_id=? AND user_id=?", (cid, u["id"])).fetchone():
+        conn.close(); return JSONResponse({"error": "Forbidden"}, status_code=403)
+    rows = conn.execute("SELECT m.*, u.display_name FROM messages m JOIN users u ON m.user_id=u.id WHERE m.chat_id=? ORDER BY m.id ASC", (cid,)).fetchall()
+    conn.close()
+    return JSONResponse({"messages": [dict(r) for r in rows]})
+
+async def api_message_send(request):
+    u = get_user(request)
+    if not u: return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    cid = int(request.path_params["id"])
+    form = await request.form()
+    text, file = form.get("text", "").strip(), form.get("file")
+    fname, orig_name, ftype = "", "", ""
+    if file and hasattr(file, "read") and file.filename:
+        orig_name = file.filename
+        fname = f"msg_{secrets.token_hex(6)}{Path(orig_name).suffix}"
+        ftype = mimetypes.guess_type(orig_name)[0] or "application/octet-stream"
+        with open(UPLOAD_DIR / fname, "wb") as f:
+            while chunk := await file.read(1024 * 1024): f.write(chunk)
+    if not text and not fname: return JSONResponse({"error": "Пустое сообщение"}, status_code=400)
+    conn = get_db()
+    mid = conn.execute("INSERT INTO messages (chat_id, user_id, text, file_name, orig_name, file_type, created_at) VALUES (?,?,?,?,?,?,?)", (cid, u["id"], text, fname, orig_name, ftype, datetime.now().isoformat())).lastrowid
+    conn.commit()
+    row = dict(conn.execute("SELECT m.*, u.display_name FROM messages m JOIN users u ON m.user_id=u.id WHERE m.id=?", (mid,)).fetchone())
+    conn.close()
+    await broadcast_chat(cid, row)
+    return JSONResponse({"message": row})
+
+async def api_admin_users(request):
+    u = get_user(request)
+    if not u or not u["is_admin"]: return JSONResponse({"error": "Forbidden"}, status_code=403)
+    conn = get_db()
+    if request.method == "POST":
+        b = await request.json()
+        un, pw = b.get("username", "").strip().lower(), b.get("password", "")
+        try:
+            conn.execute("INSERT INTO users (username, password, display_name, created_at) VALUES (?,?,?,?)", (un, hash_pw(pw), un, datetime.now().isoformat()))
+            conn.commit()
+        except sqlite3.IntegrityError:
+            conn.close(); return JSONResponse({"error": "Логин занят"}, status_code=400)
+    rows = conn.execute("SELECT id, username, display_name, is_admin, is_banned FROM users ORDER BY id ASC").fetchall()
+    conn.close()
+    return JSONResponse({"users": [dict(r) for r in rows]})
+
+async def api_admin_user_action(request):
+    u = get_user(request)
+    if not u or not u["is_admin"]: return JSONResponse({"error": "Forbidden"}, status_code=403)
+    uid = int(request.path_params["id"])
+    b = await request.json()
+    act = b.get("action")
+    conn = get_db()
+    if act == "ban":
+        conn.execute("UPDATE users SET is_banned=1 WHERE id=?", (uid,))
+        conn.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+    elif act == "unban": conn.execute("UPDATE users SET is_banned=0 WHERE id=?", (uid,))
+    elif act == "password" and b.get("password"): conn.execute("UPDATE users SET password=? WHERE id=?", (hash_pw(b["password"]), uid))
+    elif act == "delete" and uid != u["id"]:
+        conn.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+        conn.execute("DELETE FROM users WHERE id=?", (uid,))
+    conn.commit(); conn.close()
+    return JSONResponse({"ok": True})
+
+async def serve_upload(request):
+    p = UPLOAD_DIR / request.path_params["name"]
+    return FileResponse(p) if p.exists() else JSONResponse({"error": "Not found"}, status_code=404)
 
 async def index(request):
     return HTMLResponse((Path(__file__).parent / "ui.html").read_text(encoding="utf-8"))
