@@ -15,8 +15,8 @@ class ServerService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
 
     companion object {
-        var serverStarted = false
-        var serverUrl = "Запуск..."
+        @Volatile var serverStarted = false
+        @Volatile var serverUrl = "Запуск..."
         const val CHANNEL_ID = "localhub_channel"
     }
 
@@ -35,30 +35,36 @@ class ServerService : Service() {
 
         startForeground(1, notif)
 
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LocalHub::ServerLock")
-        wakeLock?.acquire()
+        try {
+            val pm = getSystemService(POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LocalHub::ServerLock")
+            wakeLock?.acquire()
+        } catch (_: Exception) {}
 
         if (!serverStarted) {
             serverStarted = true
             Thread {
-                if (!Python.isStarted()) {
-                    Python.start(AndroidPlatform(applicationContext))
+                try {
+                    if (!Python.isStarted()) {
+                        Python.start(AndroidPlatform(applicationContext))
+                    }
+                    val py = Python.getInstance()
+                    val mod = py.getModule("server")
+                    mod.callAttr("start_server", filesDir.absolutePath, 8080)
+                } catch (e: Throwable) {
+                    serverUrl = "Ошибка:\n${e.message}"
+                    serverStarted = false
                 }
-                val py = Python.getInstance()
-                val mod = py.getModule("server")
-                val dataDir = filesDir.absolutePath
-                mod.callAttr("start_server", dataDir, 8080)
             }.start()
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        wakeLock?.release()
+        try { wakeLock?.release() } catch (_: Exception) {}
         super.onDestroy()
     }
 
